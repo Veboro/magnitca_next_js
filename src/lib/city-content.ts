@@ -1,4 +1,5 @@
 import type { SiteLocale } from "@/lib/locale";
+import { getCityLocalText, sunShiftSentence } from "@/data/city-local-texts";
 
 // Unique, mostly-static SEO body content for city pages. The live geomagnetic
 // numbers (Kp, G/R/S) are global and therefore identical across every city on a
@@ -32,6 +33,8 @@ export type CityContentInput = {
   lat: number;
   utcOffset: string;
   timezone: string;
+  slug?: string; // source (uk) slug, enables hand-written local texts for uk/ru
+  lon?: number;
   regionLabel: string; // uk/ru: "Львівська область, Україна"; pl: locative voivodeship ("województwie mazowieckim"); ro: region titleIn ("județul Cluj"); hu: locative vármegye ("Pest vármegyében"); en: country name
 };
 
@@ -87,6 +90,24 @@ const AURORA_NOTE: Record<SiteLocale, Record<Band, string>> = {
 };
 
 export function getCitySeoContent(input: CityContentInput): CitySeoContent {
+  const base = getTemplateCitySeoContent(input);
+  if (input.locale !== "uk" && input.locale !== "ru") return base;
+
+  // uk/ru: add the longitude-based sun-time shift to the first paragraph, and
+  // for oblast centers replace the generic second paragraph with a local text.
+  const shift = input.lon !== undefined ? sunShiftSentence(input.lon, input.locale, input.slug === "kyiv") : "";
+  const first = shift ? `${base.paragraphs[0]} ${shift}` : base.paragraphs[0];
+  const local = getCityLocalText(input.slug, input.locale);
+  if (!local) {
+    return { paragraphs: [first, ...base.paragraphs.slice(1)], faq: base.faq };
+  }
+  return {
+    paragraphs: [first, ...local.paragraphs],
+    faq: [...local.faq, ...base.faq],
+  };
+}
+
+function getTemplateCitySeoContent(input: CityContentInput): CitySeoContent {
   const { locale, name, locative, genitive, latLabel, lonLabel, lat, utcOffset, timezone, regionLabel } = input;
   const prep = input.preposition ? `${input.preposition} ` : "";
   const aurora = AURORA_NOTE[locale][latBand(lat)];
