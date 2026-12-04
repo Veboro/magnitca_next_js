@@ -10,6 +10,9 @@ import { buildCitySunTimesCacheKey, getDateInTimeZone } from "@/lib/city-sun-tim
 import { getHomePageWeatherData } from "@/lib/space-weather-cache";
 import { ukGeoContext } from "@/lib/city-geo";
 import { absoluteUrl } from "@/lib/site";
+import { ukPreposition } from "@/lib/city-declension";
+import { isOblastCenterSlug } from "@/lib/city-seo";
+import { getLiveKpSummary, joinDescription, liveKpSentence, shouldDateCityTitle, todayLabel } from "@/lib/live-seo";
 
 type Params = {
   params: Promise<{ slug: string }>;
@@ -30,11 +33,20 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   }
 
   const geo = ukGeoContext(city.slug);
-  const ogTitle = `${city.seoTitle} (${geo})`;
-  const ogDescription = `${city.seoDescription} (${geo})`;
+  const prep = ukPreposition(city.nameGenitive);
+  const dated = shouldDateCityTitle(city.slug, isOblastCenterSlug(city.slug));
+  // Short title (fits ~60 chars in the SERP); region moves to the description.
+  const ogTitle = dated
+    ? `Магнітні бурі ${prep} ${city.nameGenitive} сьогодні, ${todayLabel("uk")} — прогноз Kp`
+    : `Магнітні бурі ${prep} ${city.nameGenitive} сьогодні — прогноз Kp на 3 дні`;
+  const live = liveKpSentence(await getLiveKpSummary(), "uk");
+  const ogDescription = joinDescription(
+    live,
+    `${city.name} (${geo}) — прогноз магнітних бур на 3 і 27 днів, погода, тиск, схід і захід сонця.`,
+  );
 
   return {
-    title: ogTitle,
+    title: { absolute: `${ogTitle} | Магнітка` },
     description: ogDescription,
     alternates: {
       canonical: `/city/${city.slug}`,

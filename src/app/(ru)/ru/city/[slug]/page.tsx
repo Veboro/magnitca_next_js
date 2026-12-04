@@ -10,6 +10,9 @@ import { buildCitySunTimesCacheKey, getDateInTimeZone } from "@/lib/city-sun-tim
 import { getHomePageWeatherData } from "@/lib/space-weather-cache";
 import { ruGeoContext } from "@/lib/city-geo";
 import { absoluteUrl } from "@/lib/site";
+import { ruPreposition } from "@/lib/city-declension";
+import { isOblastCenterSlug } from "@/lib/city-seo";
+import { getLiveKpSummary, joinDescription, liveKpSentence, shouldDateCityTitle, todayLabel } from "@/lib/live-seo";
 
 type Params = {
   params: Promise<{ slug: string }>;
@@ -31,8 +34,17 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
   const localizedCity = getLocalizedCity(city, "ru");
   const geo = ruGeoContext(city.slug);
-  const ogTitle = `${localizedCity.seoTitle} (${geo})`;
-  const ogDescription = `${localizedCity.seoDescription} (${geo})`;
+  const prep = ruPreposition(localizedCity.nameGenitive);
+  const dated = shouldDateCityTitle(city.slug, isOblastCenterSlug(city.slug));
+  // Short title (fits ~60 chars in the SERP); region moves to the description.
+  const ogTitle = dated
+    ? `Магнитные бури ${prep} ${localizedCity.nameGenitive} сегодня, ${todayLabel("ru")} — прогноз Kp`
+    : `Магнитные бури ${prep} ${localizedCity.nameGenitive} сегодня — прогноз Kp на 3 дня`;
+  const live = liveKpSentence(await getLiveKpSummary(), "ru");
+  const ogDescription = joinDescription(
+    live,
+    `${localizedCity.name} (${geo}) — прогноз магнитных бурь на 3 и 27 дней, погода, давление, восход и закат солнца.`,
+  );
 
   return {
     title: {
