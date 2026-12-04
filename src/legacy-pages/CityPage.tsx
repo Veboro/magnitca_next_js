@@ -844,6 +844,8 @@ const CityPage = ({ slug, locale = "uk", initialWeather, initialSunTimes, initia
     latLabel: city.latLabel,
     lonLabel: city.lonLabel,
     lat: city.lat,
+    lon: city.lon,
+    slug: city.slug,
     utcOffset: city.utcOffset,
     timezone: city.timezone,
     regionLabel,
@@ -868,9 +870,6 @@ const CityPage = ({ slug, locale = "uk", initialWeather, initialSunTimes, initia
             }),
           }}
         />
-        <h1 className="sr-only">
-          {t.srOnlyHeading} {city.nameGenitive} — {t.srOnlySuffix}
-        </h1>
 
         <nav
           aria-label={t.breadcrumbAria}
@@ -902,6 +901,20 @@ const CityPage = ({ slug, locale = "uk", initialWeather, initialSunTimes, initia
           <span>/</span>
           <span className="font-medium text-foreground">{city.name}</span>
         </nav>
+
+        {locale === "uk" || locale === "ru" ? (
+          // Visible H1 with the city name, so Google takes the city (not the
+          // oblast from the breadcrumb) as the page subject.
+          <h1 className="font-display text-xl font-bold text-foreground sm:text-2xl">
+            {locale === "uk"
+              ? `Магнітні бурі ${ukPreposition(city.nameGenitive)} ${city.nameGenitive} сьогодні`
+              : `Магнитные бури ${ruPreposition(city.nameGenitive)} ${city.nameGenitive} сегодня`}
+          </h1>
+        ) : (
+          <h1 className="sr-only">
+            {t.srOnlyHeading} {city.nameGenitive} — {t.srOnlySuffix}
+          </h1>
+        )}
 
         {/* Storm Banner + Sidebar */}
         <section

@@ -17,6 +17,7 @@ import type { SiteLocale } from "@/lib/locale";
 import { CityImpactPanel } from "@/components/city/city-impact-panel";
 import { CityStormFeelingSummary } from "@/components/city/city-storm-feeling-summary";
 import { absoluteUrl } from "@/lib/site";
+import { getCityLocalText } from "@/data/city-local-texts";
 
 type LegacyLocale = Extract<SiteLocale, "uk" | "ru">;
 
@@ -146,6 +147,7 @@ const getKpStatus = (kp: number, locale: SiteLocale) => {
 
 const CityKyiv = ({ locale = "uk" }: { locale?: LegacyLocale }) => {
   const t = copy[locale];
+  const kyivLocal = getCityLocalText("kyiv", locale);
   const localeTag = locale === "ru" ? "ru-RU" : "uk-UA";
   const { data, isLoading } = useCityWeather();
   const { data: sunTimes } = useCitySunTimes({
@@ -674,6 +676,41 @@ const CityKyiv = ({ locale = "uk" }: { locale?: LegacyLocale }) => {
               </p>
             );
           })()}
+          {kyivLocal?.paragraphs.map((paragraph, index) => (
+            <p key={index}>{paragraph}</p>
+          ))}
+          {kyivLocal ? (
+            <div className="not-prose mt-2 rounded-lg border border-border/50 bg-card p-6">
+              <h2 className="mb-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                {locale === "ru" ? "Частые вопросы" : "Часті запитання"}
+              </h2>
+              <div className="space-y-4">
+                {kyivLocal.faq.map((item, index) => (
+                  <details key={index} className="group border-b border-border/20 pb-3 last:border-0">
+                    <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-foreground transition-colors hover:text-primary">
+                      {item.question}
+                      <span className="text-muted-foreground transition-transform group-open:rotate-180">▾</span>
+                    </summary>
+                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground/80">{item.answer}</p>
+                  </details>
+                ))}
+              </div>
+              <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{
+                  __html: JSON.stringify({
+                    "@context": "https://schema.org",
+                    "@type": "FAQPage",
+                    mainEntity: kyivLocal.faq.map((item) => ({
+                      "@type": "Question",
+                      name: item.question,
+                      acceptedAnswer: { "@type": "Answer", text: item.answer },
+                    })),
+                  }),
+                }}
+              />
+            </div>
+          ) : null}
         </section>
         </div>
       </main>
