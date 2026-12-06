@@ -1,6 +1,7 @@
 import type { KpEntry } from "@/hooks/useSpaceWeather";
 import type { KpForecastEntry } from "@/hooks/useKpForecast";
 import { getHomePageWeatherData } from "@/lib/space-weather-cache";
+import { gScaleFromKp } from "@/lib/storm-scale";
 
 // Fresh, CTR-oriented meta for pages that rank on "сьогодні / сегодня" queries.
 // Titles carry today's date and descriptions carry the live Kp situation, so the
@@ -39,10 +40,9 @@ function formatKp(kp: number, locale: LiveSeoLocale) {
   });
 }
 
+// Official NOAA G-scale (G1 = Kp 5), shared with the storm banner and the Telegram bot.
 function gLevel(kp: number) {
-  if (kp >= 9) return 5;
-  if (kp >= 5) return Math.min(5, Math.floor(kp) - 4);
-  return 0;
+  return gScaleFromKp(kp);
 }
 
 export type LiveKpSummary = { currentKp: number | null; todayMaxKp: number | null };

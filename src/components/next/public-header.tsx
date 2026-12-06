@@ -30,6 +30,7 @@ const NAV_TEXT: Record<string, Record<SiteLocale, string>> = {
   home: { uk: "Головна", ru: "Главная", pl: "Start", ro: "Acasă", hu: "Főoldal", bg: "Начало", cs: "Domů", en: "Home" },
   kp: { uk: "Kp індекс", ru: "Kp индекс", pl: "Indeks Kp", ro: "Indice Kp", hu: "Kp-index", bg: "Kp-индекс", cs: "Kp-index", en: "Kp index" },
   solarWind: { uk: "Сонячний вітер", ru: "Солнечный ветер", pl: "Wiatr słoneczny", ro: "Vânt solar", hu: "Napszél", bg: "Слънчев вятър", cs: "Sluneční vítr", en: "Solar wind" },
+  dailyStorms: { uk: "Бурі на тиждень", ru: "Бури на неделю", pl: "", ro: "", hu: "", bg: "", cs: "", en: "" },
   stormCalendar: { uk: "Календар бур", ru: "Календарь бурь", pl: "Kalendarz burz", ro: "Calendar furtuni", hu: "Viharnaptár", bg: "Календар на бурите", cs: "Kalendář bouří", en: "Storm calendar" },
   moonCalendar: { uk: "Місячний календар", ru: "Лунный календарь", pl: "Kalendarz księżycowy", ro: "Calendar lunar", hu: "Holdnaptár", bg: "Лунен календар", cs: "Lunární kalendář", en: "Moon calendar" },
   aurora: { uk: "Північне сяйво", ru: "Северное сияние", pl: "Zorza polarna", ro: "Aurora boreală", hu: "Sarki fény", bg: "Северно сияние", cs: "Polární záře", en: "Aurora" },
@@ -215,6 +216,9 @@ function buildNavEntries(locale: SiteLocale): NavEntry[] {
       label: NAV_TEXT.groupCalendars[locale],
       icon: CalendarDays,
       items: [
+        ...(locale === "uk" || locale === "ru"
+          ? [{ href: "/magnitni-buri", label: NAV_TEXT.dailyStorms[locale], icon: CalendarDays }]
+          : []),
         { href: "/calendar", label: NAV_TEXT.stormCalendar[locale], icon: CalendarDays },
         { href: "/moon-calendar", label: NAV_TEXT.moonCalendar[locale], icon: Moon },
       ],

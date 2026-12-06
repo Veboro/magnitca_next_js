@@ -1,3 +1,5 @@
+import { gScaleFromKp } from "@/lib/storm-scale";
+import { toUtcTimeTag } from "@/lib/time-tag";
 import Link from "next/link";
 import { Activity, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Gauge, HelpCircle, Info, ShieldAlert, Wind, Zap } from "lucide-react";
 import { ALL_UK_CITIES } from "@/data/cities";
@@ -162,12 +164,7 @@ function getGScaleLabel(scale: number, locale: OblastLocale) {
 }
 
 function getGScaleFromKp(kp: number) {
-  if (kp < 4) return 0;
-  if (kp < 5) return 1;
-  if (kp < 6) return 2;
-  if (kp < 7) return 3;
-  if (kp < 8) return 4;
-  return 5;
+  return gScaleFromKp(kp);
 }
 
 function getGScaleSurfaceClass(scale: number) {
@@ -254,7 +251,8 @@ function aggregateForecastDays(items: KpForecastEntry[] | null) {
   const todayKey = getKyivTodayKey();
   const byDate = new Map<string, number>();
   for (const item of items) {
-    const date = item.time_tag?.slice(0, 10);
+    // Kyiv calendar day of the 3-hour slot start (NOAA tags are UTC).
+    const date = item.time_tag ? new Date(toUtcTimeTag(item.time_tag)).toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }) : "";
     if (!date || date < todayKey) continue;
     byDate.set(date, Math.max(byDate.get(date) ?? 0, Number(item.kp) || 0));
   }

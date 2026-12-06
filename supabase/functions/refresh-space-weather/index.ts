@@ -144,9 +144,16 @@ function mapNoaaScales(data: any) {
   };
 }
 
+// NOAA tags are UTC without a zone suffix; store them as explicit UTC so the
+// site never reads them as local time.
+function toUtcTimeTag(tag: string) {
+  const t = String(tag ?? "").trim().replace(" ", "T");
+  return !t || /Z$|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`;
+}
+
 function mapKpForecast(data: any[]) {
   return data.map((d: any) => ({
-    time_tag: d.time_tag,
+    time_tag: toUtcTimeTag(d.time_tag),
     kp: parseFloat(d.kp) || 0,
   }));
 }

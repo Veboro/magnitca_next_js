@@ -1,3 +1,4 @@
+import { toUtcTimeTag } from "@/lib/time-tag";
 import { NextResponse } from "next/server";
 import { getSpaceWeatherCache, SPACE_WEATHER_KEYS, type SpaceWeatherCacheKey } from "@/lib/space-weather-cache";
 
@@ -157,7 +158,7 @@ async function fetchFallback(key: SpaceWeatherCacheKey) {
       const data = await safeNoaaJson(response);
       if (!Array.isArray(data)) return [];
       return (data as any[]).map((d) => ({
-        time_tag: d.time_tag,
+        time_tag: toUtcTimeTag(d.time_tag),
         kp: parseFloat(d.kp) || 0,
       }));
     }

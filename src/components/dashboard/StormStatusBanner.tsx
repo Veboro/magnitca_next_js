@@ -1,3 +1,4 @@
+import { gScaleFromKp } from "@/lib/storm-scale";
 import { AlertTriangle, Zap, TrendingUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNoaaScales, useKpIndex, type KpEntry, type NoaaScales } from "@/hooks/useSpaceWeather";
@@ -6,8 +7,7 @@ import { StormFeelingPoll } from "@/components/dashboard/StormFeelingPoll";
 import type { SiteLocale } from "@/lib/locale";
 
 const getEffectiveLevel = (gLevel: number, kp: number): number => {
-  const kpLevel = kp < 4 ? 0 : kp < 5 ? 1 : kp < 6 ? 2 : kp < 7 ? 3 : kp < 8 ? 4 : 5;
-  return Math.max(gLevel, kpLevel);
+  return Math.max(gLevel, gScaleFromKp(kp));
 };
 
 const levelColors: Record<number, string> = {
@@ -76,15 +76,18 @@ export const StormStatusBanner = ({ initialKp, initialScales, initialForecast }:
   const latestKp = kpData?.length ? kpData[kpData.length - 1].kp : 0;
 
   const now = new Date();
-  const kyivDate = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Kyiv" }));
-  const todayStr = `${kyivDate.getFullYear()}-${String(kyivDate.getMonth() + 1).padStart(2, "0")}-${String(kyivDate.getDate()).padStart(2, "0")}`;
+  // Group NOAA's UTC 3-hour slots by the Kyiv calendar day of the slot start —
+  // same as the 3-day forecast block and the daily Telegram post.
+  const kyivDayOf = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+  const slotDate = (tag: string) => new Date(/Z$|[+-]\d\d:?\d\d$/.test(tag) ? tag : `${tag.replace(" ", "T")}Z`);
+  const todayStr = kyivDayOf(now);
 
   const todayAndNext = forecast.filter((e) => {
-    const tag = e.time_tag.slice(0, 10);
-    const t2 = new Date(e.time_tag);
+    const t2 = slotDate(e.time_tag);
+    const tag = kyivDayOf(t2);
     return tag === todayStr || (t2 >= now && t2 <= new Date(now.getTime() + 24 * 60 * 60 * 1000));
   });
-  const todayEntries = forecast.filter((e) => e.time_tag.slice(0, 10) === todayStr);
+  const todayEntries = forecast.filter((e) => kyivDayOf(slotDate(e.time_tag)) === todayStr);
   const todayMaxForecastKp = todayEntries.reduce((max, entry) => Math.max(max, entry.kp), 0);
   const currentEffectiveLevel = getEffectiveLevel(gLevel, latestKp);
   const forecastEffectiveLevel = getEffectiveLevel(0, todayMaxForecastKp);

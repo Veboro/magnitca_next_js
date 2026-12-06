@@ -1,3 +1,4 @@
+import { toUtcTimeTag, withUtcTimeTags } from "@/lib/time-tag";
 import { unstable_cache } from "next/cache";
 import { getSupabaseAdminClient } from "@/lib/server-supabase";
 import type { KpEntry, SolarWindEntry, MagEntry, NoaaScales } from "@/hooks/useSpaceWeather";
@@ -149,6 +150,8 @@ export async function getSpaceWeatherCache<T>(cacheKey: SpaceWeatherCacheKey): P
       return null;
     }
 
+    // Payloads written before the UTC fix carry zone-less NOAA tags.
+    if (cacheKey === "kp-forecast-3day") return withUtcTimeTags(payload) as T | null;
     return payload as T | null;
   } catch {
     return null;
@@ -215,7 +218,7 @@ async function fetchSpaceWeatherFallback<T>(cacheKey: SpaceWeatherCacheKey): Pro
       const data = await safeNoaaJson(response);
       if (!Array.isArray(data)) return null;
       return (data as any[]).map((d) => ({
-        time_tag: d.time_tag,
+        time_tag: toUtcTimeTag(d.time_tag),
         kp: parseFloat(d.kp) || 0,
       })) as T;
     }

@@ -1,3 +1,5 @@
+import { gScaleFromKp } from "@/lib/storm-scale";
+import { toUtcTimeTag } from "@/lib/time-tag";
 import Link from "next/link";
 import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Gauge, HelpCircle, Info, MapPin, ShieldAlert, Wind, Zap } from "lucide-react";
 import { CityStormFeelingSummary } from "@/components/city/city-storm-feeling-summary";
@@ -217,12 +219,7 @@ const copy = {
 type RegionLocale = keyof typeof copy;
 
 function getGScaleFromKp(kp: number) {
-  if (kp < 4) return 0;
-  if (kp < 5) return 1;
-  if (kp < 6) return 2;
-  if (kp < 7) return 3;
-  if (kp < 8) return 4;
-  return 5;
+  return gScaleFromKp(kp);
 }
 
 function getKpLabel(kp: number, locale: RegionLocale) {
@@ -291,7 +288,8 @@ function aggregateForecastDays(items: KpForecastEntry[] | null, timeZone: string
   const todayKey = getTodayKey(timeZone);
   const byDate = new Map<string, number>();
   for (const item of items) {
-    const date = item.time_tag?.slice(0, 10);
+    // Kyiv calendar day of the 3-hour slot start (NOAA tags are UTC).
+    const date = item.time_tag ? new Date(toUtcTimeTag(item.time_tag)).toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }) : "";
     if (!date || date < todayKey) continue;
     byDate.set(date, Math.max(byDate.get(date) ?? 0, Number(item.kp) || 0));
   }
