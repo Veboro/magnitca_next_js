@@ -1,12 +1,15 @@
 // Data layer for the per-day magnetic storm pages (/magnitni-buri/YYYY-MM-DD).
 //
-// A day is a UTC calendar day: NOAA and GFZ publish Kp in 3-hour UTC slots
-// (00, 03, … 21 UTC), which we display in Kyiv time. Where the numbers come
+// A day is a Kyiv calendar day: NOAA and GFZ publish Kp in 3-hour UTC slots,
+// and each slot belongs to the Kyiv day of its start (02:00 … 23:00 in winter) —
+// the same grouping as the site's 3-day forecast and the Telegram bot. Where the numbers come
 // from depends on how far the date is from today:
 //   • last ~7 days, today and the next 2 days → NOAA 3-day forecast product
 //     (it carries observed, estimated and predicted 3-hour values);
 //   • up to 27 days ahead                    → NOAA 27-day outlook (daily max Kp);
 //   • older days                              → GFZ Potsdam definitive/nowcast Kp.
+
+import { gScaleFromKp } from "@/lib/storm-scale";
 
 const SWPC_BASE = "https://services.swpc.noaa.gov";
 const GFZ_BASE = "https://kp.gfz.de/app/json/";
@@ -40,8 +43,13 @@ export function isIsoDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 }
 
+export function kyivDateOf(d: Date) {
+  return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+}
+
+// Name kept for callers; returns *Kyiv* today.
 export function utcToday(now = new Date()) {
-  return now.toISOString().slice(0, 10);
+  return kyivDateOf(now);
 }
 
 export function addDays(date: string, days: number) {
@@ -138,7 +146,7 @@ async function getGfzSlots(start: string, end: string): Promise<KpSlot[]> {
 }
 
 function slotsForDay(slots: KpSlot[], date: string) {
-  return slots.filter((s) => s.timeUtc.slice(0, 10) === date).sort((a, b) => a.timeUtc.localeCompare(b.timeUtc));
+  return slots.filter((s) => kyivDateOf(new Date(s.timeUtc)) === date).sort((a, b) => a.timeUtc.localeCompare(b.timeUtc));
 }
 
 function maxOf(slots: KpSlot[]) {
@@ -156,7 +164,7 @@ export async function getDayStorms(start: string, end: string, now = new Date())
   const [noaa3, noaa27, gfz] = await Promise.all([
     needsNoaa ? getNoaa3DaySlots() : Promise.resolve([] as KpSlot[]),
     needsNoaa ? getNoaa27Day() : Promise.resolve(new Map<string, number>()),
-    needsGfz ? getGfzSlots(start, days.filter((d) => diffDays(d, today) < -6).at(-1) ?? start) : Promise.resolve([] as KpSlot[]),
+    needsGfz ? getGfzSlots(addDays(start, -1), days.filter((d) => diffDays(d, today) < -6).at(-1) ?? start) : Promise.resolve([] as KpSlot[]),
   ]);
 
   return days.map((date) => {
@@ -176,11 +184,9 @@ export async function getDayStorms(start: string, end: string, now = new Date())
 
 // ---------- levels & wording ----------
 
-// NOAA G-scale on thirds of Kp: 5- (4.67) is already G1, 6- (5.67) is G2, etc.
-// This matches the storm banner on the rest of the site.
+// Official NOAA G-scale (G1 = Kp 5 … G5 = Kp 9), shared with the banner and the bot.
 export function gLevelOf(kp: number) {
-  if (kp < 4.66) return 0;
-  return Math.min(5, Math.floor(kp + 0.34) - 4);
+  return gScaleFromKp(kp);
 }
 
 export type LevelInfo = { g: number; label: string; short: string; tone: "calm" | "unsettled" | "storm" | "strong" };

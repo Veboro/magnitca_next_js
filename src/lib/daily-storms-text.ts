@@ -31,7 +31,7 @@ type Ctx = {
   isTomorrowPage?: boolean;
 };
 
-const STORM_KP = 4.66; // NOAA counts Kp 5- (4.67) as G1
+const STORM_KP = 5; // NOAA G1 starts at Kp 5
 
 function peakSlot(slots: KpSlot[]) {
   return slots.reduce<KpSlot | null>((best, s) => (!best || s.kp > best.kp ? s : best), null);

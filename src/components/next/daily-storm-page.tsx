@@ -20,11 +20,11 @@ import { absoluteUrl } from "@/lib/site";
 export function kpColorClass(kp: number) {
   if (kp < 2) return "bg-storm-quiet";
   if (kp < 4) return "bg-storm-minor";
-  if (kp < 4.66) return "bg-yellow-500";
-  if (kp < 5.66) return "bg-orange-500";
-  if (kp < 6.66) return "bg-orange-600";
-  if (kp < 7.66) return "bg-storm-strong";
-  if (kp < 8.66) return "bg-red-700";
+  if (kp < 5) return "bg-yellow-500";
+  if (kp < 6) return "bg-orange-500";
+  if (kp < 7) return "bg-orange-600";
+  if (kp < 8) return "bg-storm-strong";
+  if (kp < 9) return "bg-red-700";
   return "bg-storm-severe";
 }
 

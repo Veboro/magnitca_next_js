@@ -94,7 +94,7 @@ export async function loadIndexPage() {
 export function indexPageMetadata(upcoming: DayStorm[], locale: DailyLocale): Metadata {
   const uk = locale === "uk";
   const path = `${uk ? "" : "/ru"}/magnitni-buri`;
-  const storm = upcoming.find((d) => d.maxKp !== null && d.maxKp >= 4.66);
+  const storm = upcoming.find((d) => d.maxKp !== null && d.maxKp >= 5);
   const fmt = (date: string) =>
     new Date(`${date}T12:00:00Z`).toLocaleDateString(uk ? "uk-UA" : "ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
   const title = uk ? "Магнітні бурі на тиждень — прогноз по днях" : "Магнитные бури на неделю — прогноз по дням";
