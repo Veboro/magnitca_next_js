@@ -102,30 +102,30 @@ function gScaleToColor(g: number) {
   return "calm emerald green";
 }
 
+// Same wording as the storm banner on magnitca.com (i18n storm.level1..5).
 function gScaleToLabel(g: number) {
-  if (g >= 4) return "сильна магнітна буря";
-  if (g >= 3) return "помірна магнітна буря";
-  if (g >= 2) return "слабка магнітна буря";
-  if (g >= 1) return "незначне геомагнітне збурення";
-  return "спокійна геомагнітна обстановка";
+  if (g >= 5) return "екстремальна буря";
+  if (g >= 4) return "дуже сильна буря";
+  if (g >= 3) return "сильна буря";
+  if (g >= 2) return "помірна буря";
+  if (g >= 1) return "слабка буря";
+  return "спокійно";
 }
 
+// Official NOAA G-scale: G1 = Kp 5, G2 = Kp 6 … G5 = Kp 9.
+// Must stay identical to gScaleFromKp() in src/lib/storm-scale.ts on the site.
 function kpToDisplayG(kp: number) {
-  if (kp < 4) return 0;
-  if (kp < 5) return 1;
-  if (kp < 6) return 2;
-  if (kp < 7) return 3;
-  if (kp < 8) return 4;
-  return 5;
+  if (!Number.isFinite(kp) || kp < 5) return 0;
+  return Math.min(5, Math.floor(kp + 1e-6) - 4);
 }
 
 function buildDayStatusSummary(todayMaxKp: number) {
   const forecastG = kpToDisplayG(todayMaxKp);
   if (forecastG <= 0) {
-    return `Статус дня: спокійно, максимум Kp ${todayMaxKp.toFixed(1)}`;
+    return `Статус дня: без магнітної бурі, максимум Kp ${todayMaxKp.toFixed(1)}`;
   }
 
-  return `Статус дня: прогнозний G${forecastG}, можливе посилення до Kp ${todayMaxKp.toFixed(1)}`;
+  return `Статус дня: прогнозна буря G${forecastG} (${gScaleToLabel(forecastG)}), можливе посилення до Kp ${todayMaxKp.toFixed(1)}`;
 }
 
 function buildCurrentNoaaSummary(currentG: number) {
@@ -136,6 +136,8 @@ function buildCurrentNoaaSummary(currentG: number) {
   return `NOAA зараз: G${currentG}, ${gScaleToLabel(currentG)}`;
 }
 
+// Colour bands follow the NOAA scale: green = no storm, yellow = unsettled (Kp 4),
+// orange = G1–G2, red = G3 and stronger.
 function kpToEmoji(kp: number) {
   if (kp >= 7) return "🔴";
   if (kp >= 5) return "🟠";
@@ -237,60 +239,75 @@ type ForecastRow = {
   noaa_scale?: string | null;
 };
 
+// NOAA time tags are UTC ("2026-12-06T21:00:00" or with a space). The site groups
+// 3-hour slots by the *Kyiv* calendar day of the slot start, so the post must too.
+function forecastRowDate(row: ForecastRow) {
+  const tag = String(row.time_tag ?? "").trim().replace(" ", "T");
+  return new Date(tag.endsWith("Z") ? tag : `${tag}Z`);
+}
+
+function normalizeForecastRows(kpForecastRaw: unknown): ForecastRow[] {
+  if (!Array.isArray(kpForecastRaw)) return [];
+  // Old SWPC format: array of arrays with a header row.
+  if (Array.isArray(kpForecastRaw[0])) {
+    return (kpForecastRaw as unknown[][]).slice(1).map((r) => ({
+      time_tag: String(r[0]),
+      kp: r[1] as string,
+      observed: r[2] as string,
+      noaa_scale: (r[3] as string) ?? null,
+    }));
+  }
+  return kpForecastRaw as ForecastRow[];
+}
+
 function buildTodayForecast(kpForecastRaw: ForecastRow[], todayKey: string) {
   return kpForecastRaw
-    .filter((row) => row.time_tag?.startsWith(todayKey))
-    .map((row) => ({
-      timeTag: row.time_tag,
-      kp: parseFloat(String(row.kp)) || 0,
+    .map((row) => ({ row, at: forecastRowDate(row), kp: parseFloat(String(row.kp)) }))
+    .filter(({ at, kp }) => !Number.isNaN(at.getTime()) && Number.isFinite(kp) && getKyivDateKey(at) === todayKey)
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+    .map(({ at, kp, row }) => ({
+      timeTag: at.toISOString(),
+      kp,
       observed: row.observed === "observed",
     }));
 }
 
+// The next days after today (Kyiv calendar), max Kp over all their 3-hour slots —
+// the same numbers the "Прогноз на 3 дні" block shows on the site.
 function buildUpcomingDays(kpForecastRaw: ForecastRow[], todayKey: string) {
   const map = new Map<string, number[]>();
 
   for (const row of kpForecastRaw) {
-    const timeTag = row.time_tag;
-    const day = timeTag?.slice(0, 10);
+    const at = forecastRowDate(row);
     const kp = parseFloat(String(row.kp));
-    const observed = row.observed === "observed";
-
-    if (!day || observed || Number.isNaN(kp) || day < todayKey) continue;
+    if (Number.isNaN(at.getTime()) || !Number.isFinite(kp)) continue;
+    const day = getKyivDateKey(at);
+    if (day <= todayKey) continue;
     if (!map.has(day)) map.set(day, []);
     map.get(day)!.push(kp);
   }
 
-  return Array.from(map.entries()).slice(0, 3).map(([date, values]) => {
-    const maxKp = Math.max(...values);
-    return {
-      date,
-      maxKp,
-      avgKp: values.reduce((sum, value) => sum + value, 0) / values.length,
-      gScale: maxKp >= 5 ? Math.min(Math.floor(maxKp - 4), 5) : 0,
-    };
-  });
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, 2)
+    .map(([date, values]) => {
+      const maxKp = Math.max(...values);
+      return {
+        date,
+        maxKp,
+        avgKp: values.reduce((sum, value) => sum + value, 0) / values.length,
+        gScale: kpToDisplayG(maxKp),
+      };
+    });
 }
 
 function formatKyivShortDate(isoDate: string) {
-  const date = new Date(`${isoDate}T00:00:00Z`);
+  const date = new Date(`${isoDate}T12:00:00Z`);
   return new Intl.DateTimeFormat("uk-UA", {
     timeZone: "Europe/Kyiv",
     day: "numeric",
     month: "long",
   }).format(date);
-}
-
-function buildForecastEmojiLines(
-  todayLabel: string,
-  todayMaxKp: number,
-  upcoming: Array<{ date: string; maxKp: number; avgKp: number; gScale: number }>,
-) {
-  const lines = [`${todayLabel}: ${kpToEmoji(todayMaxKp)} Kp ${todayMaxKp.toFixed(1)}`];
-  for (const item of upcoming.slice(0, 2)) {
-    lines.push(`${formatKyivShortDate(item.date)}: ${kpToEmoji(item.maxKp)} Kp ${item.maxKp.toFixed(1)}`);
-  }
-  return lines.join("; ");
 }
 
 function summarizeTodayWindows(todayForecast: Array<{ timeTag: string; kp: number; observed: boolean }>) {
@@ -305,46 +322,41 @@ function summarizeTodayWindows(todayForecast: Array<{ timeTag: string; kp: numbe
     };
   }
 
+  // Kyiv-time quarters of the day. A 3-hour slot belongs to the quarter where it
+  // starts (in winter NOAA slots start at 02, 05, 08 … 23 Kyiv time, in summer at
+  // 03, 06 … 00), so we bucket by hour range instead of exact hours.
   const windows = [
-    { key: "night", label: "00:00–06:00", hours: [0, 3, 6] },
-    { key: "morning", label: "06:00–12:00", hours: [6, 9, 12] },
-    { key: "day", label: "12:00–18:00", hours: [12, 15, 18] },
-    { key: "evening", label: "18:00–24:00", hours: [18, 21, 24] },
+    { key: "night", label: "00:00–06:00", from: 0, to: 6 },
+    { key: "morning", label: "06:00–12:00", from: 6, to: 12 },
+    { key: "day", label: "12:00–18:00", from: 12, to: 18 },
+    { key: "evening", label: "18:00–24:00", from: 18, to: 24 },
   ];
 
-  const dataByHour = new Map<number, number>();
-  for (const item of todayForecast) {
-    const kyivHour = Number(
-      new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Europe/Kyiv",
-        hour: "2-digit",
-        hour12: false,
-      }).format(new Date(item.timeTag)),
-    );
-    dataByHour.set(kyivHour, item.kp);
-  }
-
   const summarized = windows.map((window) => {
-    const values = window.hours
-      .map((hour) => dataByHour.get(hour))
-      .filter((value): value is number => typeof value === "number");
+    const values = todayForecast
+      .filter((item) => {
+        const hour = getKyivHour(new Date(item.timeTag));
+        return hour >= window.from && hour < window.to;
+      })
+      .map((item) => item.kp);
     const maxKp = values.length ? Math.max(...values) : 0;
     return {
       ...window,
+      hasData: values.length > 0,
       maxKp,
-      gScale: maxKp >= 5 ? Math.min(Math.floor(maxKp - 4), 5) : 0,
+      gScale: kpToDisplayG(maxKp),
     };
   });
 
-  const strongest = summarized.reduce((best, item) => (item.maxKp > best.maxKp ? item : best), summarized[0]);
-  const windowsText = summarized
-    .filter((item) => item.maxKp > 0)
-    .map((item) => `${item.label} — до Kp ${item.maxKp.toFixed(1)} (G${item.gScale})`)
+  const withData = summarized.filter((item) => item.hasData);
+  const strongest = withData.reduce((best, item) => (item.maxKp > best.maxKp ? item : best), withData[0]);
+  const windowsText = withData
+    .map((item) => `${item.label} — до Kp ${item.maxKp.toFixed(1)} (${item.gScale > 0 ? `буря G${item.gScale}` : "без бурі"})`)
     .join("; ");
 
   return {
-    strongestStart: strongest?.hours?.[0] !== undefined ? `${String(strongest.hours[0]).padStart(2, "0")}:00` : null,
-    strongestEnd: strongest?.hours?.[1] !== undefined ? `${String(strongest.hours[1]).padStart(2, "0")}:00` : null,
+    strongestStart: strongest ? `${String(strongest.from).padStart(2, "0")}:00` : null,
+    strongestEnd: strongest ? `${String(strongest.to).padStart(2, "0")}:00` : null,
     strongestWindowLabel: strongest?.label ?? null,
     strongestMaxKp: strongest?.maxKp ?? 0,
     strongestG: strongest?.gScale ?? 0,
@@ -420,7 +432,6 @@ async function generateAiText({
   strongestG: number;
   strongestTimeRelationHint: string;
 }) {
-  const forecastEmojiLines = buildForecastEmojiLines(dateLabel, todayMaxKp, upcoming);
   const likelyBodyImpact =
     todayMaxKp >= 5
       ? "можливий відчутніший вплив на самопочуття, особливо в чутливих людей"
@@ -463,7 +474,6 @@ async function generateAiText({
 - Готова підказка щодо часу: ${strongestTimeRelationHint}
 - Наступні дні: ${upcoming.map((item) => `${formatKyivShortDate(item.date)}: max Kp ${item.maxKp.toFixed(1)}, avg Kp ${item.avgKp.toFixed(1)}`).join("; ")}
 - Ймовірний висновок по самопочуттю: ${likelyBodyImpact}
-- Формат блоку прогнозу по днях: ${forecastEmojiLines}
 
 Вимоги:
 - тільки українська мова
@@ -474,10 +484,8 @@ async function generateAiText({
 - якщо день загалом спокійний, але ввечері можливе посилення, скажи це прямо
 - окремо коротко поясни, чи можливий вплив на самопочуття і в які години це ймовірніше
 - не перебільшуй загрозу, якщо дані цього не підтверджують
-- у блоці "📊 Показники:" не пиши "NOAA: G0, без магнітної бурі", якщо максимальний прогноз Kp на сьогодні 5.0 або вище
-- якщо поточний NOAA-рівень G0, але прогнозний Kp на день 5.0 або вище, формулюй так: "NOAA зараз: G0, поточно без бурі; прогноз дня: G..., можливе посилення до Kp ..."
-- поточний NOAA-рівень і прогнозний статус дня не змішуй в один висновок "без бурі"
-- довжина: 550-900 символів
+- не пиши жодних чисел Kp, рівнів G, дат чи швидкості вітру, яких немає в даних вище
+- не пиши блоки "📊 Показники" і "📅 Прогноз" — їх додасть код із точними цифрами
 - не використовуй сухі фрази типу "ми спостерігаємо", "ситуація характеризується", "відбуватиметься"
 - не пиши як пресреліз або машинний звіт
 - стиль має бути близьким до телеграм-поста з прикладу
@@ -500,12 +508,12 @@ async function generateAiText({
 - блок про самопочуття пиши м'яко і практично: що можуть відчути метеочутливі люди і що краще зробити
 - завершення коротке, природне, без рекламного пафосу
 
-Структура:
-1. Короткий лід з оцінкою ситуації на день
-2. Абзац про те, як розподіляється активність упродовж доби
-3. Блок "📊 Показники:" з короткими цифрами на окремих рядках
-4. Блок "📅 Прогноз (${kpLegendLine()}):" на 2-3 найближчі дні, де кожен день на новому рядку у форматі "17 квітня: 🟠 Kp 5.7"
-5. Короткий висновок про самопочуття і завершення зі згадкою magnitca.com
+Поверни JSON-об'єкт з трьома полями (без markdown, тільки JSON):
+{
+  "lead": "короткий лід з оцінкою ситуації на день, 1-2 речення, до 170 символів, можна 1 емодзі на початку",
+  "distribution": "як розподіляється активність упродовж доби, з інтервалами годин, до 230 символів",
+  "wellbeing": "м'яко й практично: що можуть відчути метеочутливі люди і в які години це ймовірніше, до 200 символів"
+}
 
 Орієнтир по тону:
 - близько до формату "сьогодні так, вдень так, увечері так, ось показники, ось прогноз"
@@ -516,7 +524,7 @@ async function generateAiText({
 - ще один орієнтир: "для більшості людей це буде цілком нормальний день"
 - не використовуй надто офіційні слова на кшталт "суттєвих відхилень", якщо є простіший варіант
 
-Поверни тільки готовий текст поста.`;
+`;
 
   const [titleRes, textRes] = await Promise.all([
     fetch(`${OPENAI_API_BASE}/chat/completions`, {
@@ -540,6 +548,7 @@ async function generateAiText({
       body: JSON.stringify({
         model: "gpt-4o-mini",
         messages: [{ role: "user", content: textPrompt }],
+        response_format: { type: "json_object" },
         max_completion_tokens: 1500,
       }),
     }),
@@ -555,42 +564,69 @@ async function generateAiText({
 
   const [titleData, textData] = await Promise.all([titleRes.json(), textRes.json()]);
   const title = titleData.choices?.[0]?.message?.content?.trim()?.replace(/^["«]|["»]$/g, "");
-  const text = textData.choices?.[0]?.message?.content?.trim();
-
-  if (!title) throw new Error("AI returned empty title");
-  if (!text || text.length < 250) throw new Error("AI returned insufficient Telegram text");
-
-  return {
-    title,
-    text: normalizeTelegramForecastText(text, { currentG, todayMaxKp }),
-  };
-}
-
-function normalizeTelegramForecastText(
-  text: string,
-  { currentG, todayMaxKp }: { currentG: number; todayMaxKp: number },
-) {
-  if (todayMaxKp < 5 || currentG > 0) {
-    return text;
+  let parts: { lead?: string; distribution?: string; wellbeing?: string } = {};
+  try {
+    parts = JSON.parse(textData.choices?.[0]?.message?.content ?? "{}");
+  } catch {
+    throw new Error("AI returned invalid JSON for the Telegram text");
   }
 
-  const forecastG = kpToDisplayG(todayMaxKp);
-  const correctedNoaaLine =
-    `NOAA зараз: G0, поточно без бурі; прогноз дня: G${forecastG}, можливе посилення до Kp ${todayMaxKp.toFixed(1)}`;
+  if (!title) throw new Error("AI returned empty title");
+  if (!parts.lead || !parts.distribution) throw new Error("AI returned insufficient Telegram text");
 
-  return text
-    .split("\n")
-    .map((line) => {
-      if (/^\s*NOAA\s*:\s*G0\b.*без\s+магнітної\s+бурі/i.test(line)) {
-        return correctedNoaaLine;
-      }
+  // Numbers are never taken from the AI: both blocks are built from the same NOAA
+  // data and the same scale as the site, so the post always matches magnitca.com.
+  const text = [
+    parts.lead.trim(),
+    parts.distribution.trim(),
+    buildIndicatorsBlock({ latestKp, todayMaxKp, currentG, windSpeed, windDensity }),
+    buildForecastBlock(dateKey, todayMaxKp, upcoming),
+    parts.wellbeing?.trim() ?? "",
+    "🌐 Прогноз по годинах для вашого міста — на magnitca.com",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
-      return line.replace(
-        /NOAA\s*:\s*G0,\s*без\s+магнітної\s+бурі/gi,
-        correctedNoaaLine,
-      );
-    })
-    .join("\n");
+  return { title, text };
+}
+
+function buildIndicatorsBlock({
+  latestKp,
+  todayMaxKp,
+  currentG,
+  windSpeed,
+  windDensity,
+}: {
+  latestKp: number;
+  todayMaxKp: number;
+  currentG: number;
+  windSpeed: number;
+  windDensity: number;
+}) {
+  const dayG = kpToDisplayG(todayMaxKp);
+  const lines = [
+    "📊 Показники:",
+    `Kp зараз: ${latestKp.toFixed(1)}`,
+    `Максимум сьогодні: Kp ${todayMaxKp.toFixed(1)} — ${dayG > 0 ? `G${dayG}, ${gScaleToLabel(dayG)}` : "без магнітної бурі"}`,
+    `NOAA зараз: G${currentG}${currentG > 0 ? `, ${gScaleToLabel(currentG)}` : ", без бурі"}`,
+  ];
+  if (windSpeed > 0) {
+    lines.push(`Сонячний вітер: ${windSpeed.toFixed(0)} км/с${windDensity > 0 ? `, густина ${windDensity.toFixed(1)} p/cm³` : ""}`);
+  }
+  return lines.join("\n");
+}
+
+function buildForecastBlock(
+  todayKey: string,
+  todayMaxKp: number,
+  upcoming: Array<{ date: string; maxKp: number }>,
+) {
+  const lines = [`📅 Прогноз (${kpLegendLine()}):`];
+  lines.push(`${formatKyivShortDate(todayKey)}: ${kpToEmoji(todayMaxKp)} Kp ${todayMaxKp.toFixed(1)}`);
+  for (const item of upcoming.slice(0, 2)) {
+    lines.push(`${formatKyivShortDate(item.date)}: ${kpToEmoji(item.maxKp)} Kp ${item.maxKp.toFixed(1)}`);
+  }
+  return lines.join("\n");
 }
 
 async function generateFallbackPng(currentG: number) {
@@ -759,11 +795,12 @@ Deno.serve(async (req) => {
     const currentG = parseInt(scales["-1"]?.G?.Scale ?? "0") || 0;
     const windSpeed = solarWind.windSpeed;
     const windDensity = solarWind.windDensity;
-    const todayForecast = buildTodayForecast(kpForecastRaw, kyivDateKey);
+    const forecastRows = normalizeForecastRows(kpForecastRaw);
+    const todayForecast = buildTodayForecast(forecastRows, kyivDateKey);
     const todayMaxKp = todayForecast.length ? Math.max(...todayForecast.map((item) => item.kp)) : latestKp;
     const dayStatusSummary = buildDayStatusSummary(todayMaxKp);
     const currentNoaaSummary = buildCurrentNoaaSummary(currentG);
-    const upcoming = buildUpcomingDays(kpForecastRaw, kyivDateKey);
+    const upcoming = buildUpcomingDays(forecastRows, kyivDateKey);
     const todayWindows = summarizeTodayWindows(todayForecast);
     const strongestTimeRelationHint = describeTimeRelation({
       currentHour: kyivHour,
@@ -794,7 +831,7 @@ Deno.serve(async (req) => {
     });
     const telegramCaption = clampTelegramCaption(text);
 
-    const binaryData = await generateFallbackPng(currentG);
+    const binaryData = await generateFallbackPng(Math.max(currentG, kpToDisplayG(todayMaxKp)));
     const fileName = `${slugify(title)}-${Date.now()}.png`;
 
     const { error: uploadError } = await supabase.storage
