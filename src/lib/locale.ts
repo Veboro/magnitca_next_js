@@ -166,6 +166,11 @@ export function getSafeLocaleSwitchPath(pathname: string, locale: SiteLocale) {
   const isUnsupportedCityLocale = (itemLocale: SiteLocale) =>
     itemLocale === "pl" || itemLocale === "ro" || itemLocale === "hu" || itemLocale === "bg" || itemLocale === "cs" || itemLocale === "en";
 
+  // Daily storm pages exist only in uk/ru.
+  if ((basePath === "/magnitni-buri" || basePath.startsWith("/magnitni-buri/")) && isUnsupportedCityLocale(locale)) {
+    return getPathForLocale("/", locale);
+  }
+
   if (isCityPage && (isUnsupportedCityLocale(currentLocale) || isUnsupportedCityLocale(locale))) {
     return getPathForLocale("/", locale);
   }

@@ -39,10 +39,10 @@ function formatKp(kp: number, locale: LiveSeoLocale) {
   });
 }
 
+// NOAA G-scale on thirds of Kp: 5- (4.67) is already G1 — same as the site's storm banner.
 function gLevel(kp: number) {
-  if (kp >= 9) return 5;
-  if (kp >= 5) return Math.min(5, Math.floor(kp) - 4);
-  return 0;
+  if (kp < 4.66) return 0;
+  return Math.min(5, Math.floor(kp + 0.34) - 4);
 }
 
 export type LiveKpSummary = { currentKp: number | null; todayMaxKp: number | null };

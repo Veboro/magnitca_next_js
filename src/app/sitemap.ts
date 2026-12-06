@@ -7,10 +7,14 @@ import { CITIES_CS } from "@/data/cities-cs";
 import { CITIES_PL } from "@/data/cities-pl";
 import { getRuCitySlug } from "@/data/cities-ru";
 import { getMoonMonthRoutes2026 } from "@/lib/moon-calendar";
+import { addDays, dailyIndexPath, dailyPath, DAILY_STORMS_MAX_DAYS_AHEAD, diffDays, isPublishedDate, utcToday } from "@/lib/daily-storms";
 import { OBLAST_ROUTE_MAP } from "@/lib/oblast-routes";
 import { COUNTRY_REGION_ROUTES, getCountryRegionPath } from "@/lib/country-region-routes";
 import { getLatestNews } from "@/lib/server-news";
 import { SITE_URL } from "@/lib/site";
+
+// Regenerated every 6 hours so the rolling window of daily storm pages stays current.
+export const revalidate = 21600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Honest freshness signal for templated city/oblast pages. Their prose is
@@ -449,8 +453,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     )
     .catch(() => []);
 
+  // Daily storm pages: index, "tomorrow", the last 14 days and the next 26 days.
+  const dailyToday = utcToday();
+  const dailyDates: string[] = [];
+  for (let i = -14; i <= DAILY_STORMS_MAX_DAYS_AHEAD; i++) {
+    const d = addDays(dailyToday, i);
+    if (isPublishedDate(d)) dailyDates.push(d);
+  }
+  const dailyStormPages: MetadataRoute.Sitemap = (["uk", "ru"] as const).flatMap((loc) => [
+    { url: `${SITE_URL}${dailyIndexPath(loc)}`, lastModified: today, changeFrequency: "daily" as const, priority: loc === "uk" ? 0.85 : 0.8 },
+    { url: `${SITE_URL}${dailyPath("zavtra", loc)}`, lastModified: today, changeFrequency: "daily" as const, priority: loc === "uk" ? 0.85 : 0.8 },
+    ...dailyDates.map((d) => ({
+      url: `${SITE_URL}${dailyPath(d, loc)}`,
+      lastModified: today,
+      changeFrequency: "daily" as const,
+      priority: Math.abs(diffDays(d, dailyToday)) <= 3 ? 0.8 : 0.6,
+    })),
+  ]);
+
   return [
     ...staticPages,
+    ...dailyStormPages,
     ...ruStaticPages,
     ...plStaticPages,
     ...roStaticPages,
